@@ -19,4 +19,17 @@ describe OutgoingMessagePrototype do
     expect(message[:id]).to be_a Integer
     expect(message[:token]).to be_a String
   end
+
+  it "uses the first From address as the envelope sender" do
+    domain = create(:domain, owner: server)
+    prototype = OutgoingMessagePrototype.new(server, "127.0.0.1", "TestSuite", {
+      from: "a@#{domain.name}, B <b@#{domain.name}>",
+      to: "test@example.com",
+      subject: "Test Message",
+      plain_body: "A plain body!"
+    })
+
+    result = prototype.create_message("test@example.com")
+    expect(server.message(result[:id]).mail_from).to eq "a@#{domain.name}"
+  end
 end

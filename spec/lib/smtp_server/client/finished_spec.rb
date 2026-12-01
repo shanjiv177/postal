@@ -103,6 +103,13 @@ module SMTPServer
             expect(result).to eq "250 OK"
           end
         end
+
+        context "when the From header has several addresses and one is not authenticated" do
+          it "rejects the message" do
+            result = send_message_with_headers("From: Eve <someone@unverified.example>, Me <test@#{domain.name}>")
+            expect(result).to eq "530 From/Sender name is not valid"
+          end
+        end
       end
 
       context "when sending an outgoing email" do

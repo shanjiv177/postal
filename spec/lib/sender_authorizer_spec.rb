@@ -55,5 +55,59 @@ describe SenderAuthorizer do
         expect(result).to eq [domain, nil]
       end
     end
+
+    context "when one value holds several addresses" do
+      let!(:domain) { create(:domain, owner: server, name: "verified.example") }
+
+      [
+        "Eve <someone@unverified.example>, Me <hello@verified.example>",
+        "hello@verified.example, someone@unverified.example",
+      ].each do |from|
+        context "with #{from}" do
+          it "rejects it" do
+            expect(authorizer.authorize(from: from, sender: nil)).to eq [nil, :unauthenticated_domain]
+          end
+        end
+      end
+
+      it "accepts it if every address is authenticated" do
+        other_domain = create(:domain, owner: server)
+        result = authorizer.authorize(from: "A <a@verified.example>, B <b@#{other_domain.name}>", sender: nil)
+        expect(result).to eq [domain, nil]
+      end
+    end
+
+    context "when parsing addresses" do
+      let!(:domain) { create(:domain, owner: server, name: "verified.example") }
+
+      [
+        "Hello <hello@verified.example>",
+        "\"Smith, John\" <hello@verified.example>",
+        "Smith, John <hello@verified.example>",
+        "=?UTF-8?B?w4lyaWM=?= <hello@verified.example>",
+        "hello@verified.example (Hello)",
+        "\xC9ric <hello@verified.example>".b, # Latin-1, which is not valid UTF-8
+        "Joe [Work] <hello@verified.example>", # not valid RFC 5322
+        "<<hello@verified.example",
+      ].each do |from|
+        context "with #{from.inspect}" do
+          it "accepts it" do
+            expect(authorizer.authorize(from: from, sender: nil)).to eq [domain, nil]
+          end
+        end
+      end
+
+      [
+        "undisclosed-recipients:;",
+        "Joe [Work] <someone@unverified.example>, <hello@verified.example>",
+        "Joe [Work] <hello@verified.example>, <hello2@verified.example>",
+      ].each do |from|
+        context "with #{from}" do
+          it "rejects it" do
+            expect(authorizer.authorize(from: from, sender: nil)).to eq [nil, :unauthenticated_domain]
+          end
+        end
+      end
+    end
   end
 end
