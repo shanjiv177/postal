@@ -110,6 +110,21 @@ module SMTPServer
             expect(result).to eq "530 From/Sender name is not valid"
           end
         end
+
+        context "when the credential is restricted to specific senders" do
+          let(:credential) { create(:credential, server: server, type: "SMTP", allowed_senders_text: "alice@#{domain.name}") }
+
+          it "accepts a message from an allowed address" do
+            expect(send_message_with_headers("From: Alice <alice@#{domain.name}>")).to eq "250 OK"
+          end
+
+          it "rejects a message from any other address and resets the state" do
+            result = send_message_with_headers("From: Bob <bob@#{domain.name}>")
+            expect(result).to eq "550 Sender address not permitted for this credential"
+            expect(QueuedMessage.count).to eq 0
+            expect(client.handle("DATA")).to eq "503 HELO/EHLO, MAIL FROM and RCPT TO before sending data"
+          end
+        end
       end
 
       context "when sending an outgoing email" do

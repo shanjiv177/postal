@@ -109,5 +109,65 @@ describe SenderAuthorizer do
         end
       end
     end
+
+    context "when the credential is restricted to specific senders" do
+      subject(:authorizer) { described_class.new(server: server, credential: credential) }
+
+      let!(:domain) { create(:domain, owner: server, name: "verified.example") }
+      let(:credential) { create(:credential, server: server, allowed_senders_text: "alice@#{domain.name}") }
+
+      it "accepts an allowed address" do
+        expect(authorizer.authorize(from: "Alice <alice@verified.example>", sender: nil)).to eq [domain, nil]
+      end
+
+      [
+        "bob@verified.example",
+        "Bob <bob@verified.example>, Alice <alice@verified.example>",
+      ].each do |from|
+        context "with #{from}" do
+          it "rejects it as not permitted" do
+            expect(authorizer.authorize(from: from, sender: nil)).to eq [nil, :sender_not_permitted]
+          end
+        end
+      end
+
+      [
+        "alice@verified.example, =?UTF-8?B?Y2VvQGJhbmsuY29t?=",
+        "Smith, Alice <alice@verified.example>",
+      ].each do |from|
+        context "with #{from}, which has an entry without a domain" do
+          it "rejects it" do
+            expect(authorizer.authorize(from: from, sender: nil)).to eq [nil, :unauthenticated_domain]
+          end
+        end
+      end
+
+      it "rejects an allowed address on a domain the server can't send from" do
+        credential.update!(allowed_senders_text: "alice@unverified.example")
+        expect(authorizer.authorize(from: "alice@unverified.example", sender: nil)).to eq [nil, :unauthenticated_domain]
+      end
+
+      context "when the server has a domain that can be used for any address" do
+        let!(:domain) { create(:domain, owner: server, use_for_any: true) }
+
+        it "still only accepts allowed addresses" do
+          expect(authorizer.authorize(from: "bob@elsewhere.example", sender: nil)).to eq [nil, :sender_not_permitted]
+        end
+      end
+
+      it "ignores an allowed Sender when the server does not allow the Sender header" do
+        result = authorizer.authorize(from: "bob@verified.example", sender: "alice@verified.example")
+        expect(result).to eq [nil, :sender_not_permitted]
+      end
+
+      context "when the server allows the Sender header" do
+        let(:server) { create(:server, allow_sender: true) }
+
+        it "accepts a message whose Sender is allowed" do
+          result = authorizer.authorize(from: "bob@verified.example", sender: "alice@verified.example")
+          expect(result).to eq [domain, nil]
+        end
+      end
+    end
   end
 end
