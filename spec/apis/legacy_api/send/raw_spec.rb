@@ -163,6 +163,43 @@ RSpec.describe "Legacy Send API", type: :request do
           end
         end
       end
+
+      context "when the From address is not authenticated" do
+        let(:data) do
+          mail = Mail.new
+          mail.to = "test1@example.com"
+          mail.from = "someone@unverified.example"
+          mail.subject = "test"
+          mail.body = "plain text"
+          mail
+        end
+
+        it "returns an error" do
+          parsed_body = JSON.parse(response.body)
+          expect(parsed_body["status"]).to eq "error"
+          expect(parsed_body["data"]["code"]).to eq "UnauthenticatedFromAddress"
+        end
+
+        context "when the Sender address is authenticated and the server allows the Sender header" do
+          let(:server) { create(:server, allow_sender: true) }
+          let(:data) do
+            mail = Mail.new
+            mail.to = "test1@example.com"
+            mail.from = "someone@unverified.example"
+            mail.sender = "test@#{domain.name}"
+            mail.subject = "test"
+            mail.body = "plain text"
+            mail
+          end
+
+          it "returns success" do
+            parsed_body = JSON.parse(response.body)
+            expect(parsed_body["status"]).to eq "success"
+            message = server.message(parsed_body["data"]["messages"]["test1@example.com"]["id"])
+            expect(message.domain_id).to eq domain.id
+          end
+        end
+      end
     end
   end
 end
