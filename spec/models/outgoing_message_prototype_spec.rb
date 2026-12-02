@@ -50,6 +50,45 @@ describe OutgoingMessagePrototype do
     end
   end
 
+  describe "#valid?" do
+    let(:domain) { create(:domain, owner: server) }
+    let(:prototype) do
+      OutgoingMessagePrototype.new(server, "127.0.0.1", "TestSuite", {
+        from: "test@#{domain.name}",
+        to: "test@example.com",
+        subject: "Test Message",
+        plain_body: "A plain body!",
+        credential: credential
+      })
+    end
+    let(:built_with_two_from_headers) do
+      "From: other@#{domain.name}\r\nFrom: test@#{domain.name}\r\nTo: test@example.com\r\n\r\nbody\r\n"
+    end
+
+    context "when the credential is restricted to specific senders" do
+      let(:credential) { create(:credential, server: server, allowed_senders_text: "test@#{domain.name}") }
+
+      it "is valid for a message with one From header" do
+        expect(prototype.valid?).to be true
+      end
+
+      it "rejects a built message with more than one From header" do
+        allow(prototype).to receive(:raw_message).and_return(built_with_two_from_headers)
+        expect(prototype.valid?).to be false
+        expect(prototype.errors).to eq ["MultipleFromOrSenderHeaders"]
+      end
+    end
+
+    context "when the credential is not restricted" do
+      let(:credential) { create(:credential, server: server) }
+
+      it "does not check the built message" do
+        allow(prototype).to receive(:raw_message).and_return(built_with_two_from_headers)
+        expect(prototype.valid?).to be true
+      end
+    end
+  end
+
   describe "#domain" do
     let(:domain) { create(:domain, owner: server) }
 

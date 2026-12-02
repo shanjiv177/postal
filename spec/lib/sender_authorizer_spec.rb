@@ -134,6 +134,64 @@ describe SenderAuthorizer do
       end
     end
 
+    describe ".header_counts" do
+      def counts(raw)
+        described_class.header_counts(raw)
+      end
+
+      it "counts each From and Sender header" do
+        expect(counts("From: a@x.com\r\nTo: b@y.com\r\n\r\nbody")).to eq(from_count: 1, sender_count: 0)
+        expect(counts("From: a@x.com\r\nfrom: b@x.com\r\nSender: s@x.com\r\nSENDER: t@x.com\r\n\r\nbody")).to eq(from_count: 2, sender_count: 2)
+      end
+
+      it "counts a header with whitespace before the colon" do
+        expect(counts("From : a@x.com\r\nFrom: b@x.com\r\n\r\nbody")).to eq(from_count: 2, sender_count: 0)
+      end
+
+      it "counts a folded header once" do
+        expect(counts("From: A <a@x.com>,\r\n  B <b@x.com>\r\nTo: c@y.com\r\n\r\nbody")).to eq(from_count: 1, sender_count: 0)
+      end
+
+      it "does not count headers in the body" do
+        expect(counts("From: a@x.com\r\n\r\nFrom: b@x.com\r\n")).to eq(from_count: 1, sender_count: 0)
+        expect(counts("From: a@x.com\nTo: b@y.com\n\nFrom: b@x.com\nSender: s@x.com\n")).to eq(from_count: 1, sender_count: 0)
+      end
+
+      it "does not count headers whose names only start with From or Sender" do
+        expect(counts("From: a@x.com\r\nFrom-Name: b\r\nSender-Id: c\r\n\r\nbody")).to eq(from_count: 1, sender_count: 0)
+      end
+    end
+
+    describe "#multiple_sender_headers?" do
+      context "when the credential is restricted to specific senders" do
+        let(:credential) { create(:credential, server: server, allowed_senders_text: "alice@example.com") }
+
+        it "is true when there is more than one From or Sender header" do
+          expect(authorizer.multiple_sender_headers?(from_count: 2, sender_count: 0)).to be true
+          expect(authorizer.multiple_sender_headers?(from_count: 1, sender_count: 2)).to be true
+        end
+
+        it "is false when there is at most one of each" do
+          expect(authorizer.multiple_sender_headers?(from_count: 1, sender_count: 1)).to be false
+          expect(authorizer.multiple_sender_headers?(from_count: 0, sender_count: 0)).to be false
+        end
+      end
+
+      context "when the credential is not restricted" do
+        it "is always false" do
+          expect(authorizer.multiple_sender_headers?(from_count: 2, sender_count: 2)).to be false
+        end
+      end
+
+      context "when no credential is given" do
+        subject(:authorizer) { described_class.new(server: server) }
+
+        it "is always false" do
+          expect(authorizer.multiple_sender_headers?(from_count: 2, sender_count: 2)).to be false
+        end
+      end
+    end
+
     describe ".addresses_in" do
       it "returns every address in the header" do
         expect(described_class.addresses_in(["A <a@x.com>, b@y.com", "Smith, John <j@z.com>"])).to eq ["a@x.com", "b@y.com", "j@z.com"]

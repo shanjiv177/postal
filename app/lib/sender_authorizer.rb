@@ -64,11 +64,30 @@ class SenderAuthorizer
     end
   end
 
-  private
+  # Counts the From and Sender headers in a raw message, splitting and
+  # matching fields the way the mail gem does.
+  #
+  # @return [Hash] :from_count and :sender_count
+  def self.header_counts(raw_message)
+    header = raw_message.to_s.lstrip.split(Mail::Message::HEADER_SEPARATOR, 2).first.to_s
+    fields = header.split(Mail::Constants::HEADER_SPLIT).filter_map { |line| Mail::Field.parse(line) }
+    {
+      from_count: fields.count { |field| field.responsible_for?("From") },
+      sender_count: fields.count { |field| field.responsible_for?("Sender") }
+    }
+  end
 
   def restricted?
     @credential&.restricted_senders? || false
   end
+
+  # Restricted credentials may only send messages with one From and one
+  # Sender header.
+  def multiple_sender_headers?(from_count:, sender_count:)
+    restricted? && (from_count > 1 || sender_count > 1)
+  end
+
+  private
 
   # Restricted credentials reject stray entries, so nothing unchecked can be
   # shown next to an allowed address.

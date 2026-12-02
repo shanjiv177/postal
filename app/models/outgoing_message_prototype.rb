@@ -143,7 +143,17 @@ class OutgoingMessagePrototype
         end
       end
     end
+
+    if @errors.empty? && multiple_sender_headers?
+      @errors << "MultipleFromOrSenderHeaders"
+    end
     @errors
+  end
+
+  # For restricted credentials, check the message that will actually be sent.
+  def multiple_sender_headers?
+    authorizer = SenderAuthorizer.new(server: @server, credential: credential)
+    authorizer.restricted? && authorizer.multiple_sender_headers?(**SenderAuthorizer.header_counts(raw_message))
   end
 
   def raw_message

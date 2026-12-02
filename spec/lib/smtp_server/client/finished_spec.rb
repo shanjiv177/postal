@@ -129,6 +129,13 @@ module SMTPServer
           end
         end
 
+        context "when the credential is not restricted and the message has two authenticated From headers" do
+          it "accepts the message as before" do
+            result = send_message_with_headers("From: alice@#{domain.name}", "From: bob@#{domain.name}")
+            expect(result).to eq "250 OK"
+          end
+        end
+
         context "when the credential is restricted to specific senders" do
           let(:credential) { create(:credential, server: server, type: "SMTP", allowed_senders_text: "alice@#{domain.name}") }
 
@@ -143,6 +150,27 @@ module SMTPServer
             expect(result).to eq "550 Sender address not permitted for this credential"
             expect(QueuedMessage.count).to eq 0
             expect(client.handle("DATA")).to eq "503 HELO/EHLO, MAIL FROM and RCPT TO before sending data"
+          end
+
+          context "when the message has more than one From or Sender header" do
+            it "rejects two From headers and resets the state" do
+              result = send_message_with_headers("From: alice@#{domain.name}", "From: alice@#{domain.name}")
+              expect(result).to eq "550 Message must not have more than one From or Sender header"
+              expect(QueuedMessage.count).to eq 0
+              expect(client.handle("DATA")).to eq "503 HELO/EHLO, MAIL FROM and RCPT TO before sending data"
+            end
+
+            it "counts a From header with whitespace before the colon" do
+              result = send_message_with_headers("From : eve@#{domain.name}", "From: alice@#{domain.name}")
+              expect(result).to eq "550 Message must not have more than one From or Sender header"
+            end
+
+            it "rejects two Sender headers even when the server ignores Sender" do
+              result = send_message_with_headers("From: alice@#{domain.name}",
+                                                 "Sender: alice@#{domain.name}",
+                                                 "Sender: eve@#{domain.name}")
+              expect(result).to eq "550 Message must not have more than one From or Sender header"
+            end
           end
 
           context "when the credential is an SMTP-IP credential" do
