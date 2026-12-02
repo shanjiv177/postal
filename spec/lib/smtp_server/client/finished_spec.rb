@@ -124,6 +124,13 @@ module SMTPServer
             expect(QueuedMessage.count).to eq 0
             expect(client.handle("DATA")).to eq "503 HELO/EHLO, MAIL FROM and RCPT TO before sending data"
           end
+
+          it "rejects a message with two From headers and resets the state" do
+            result = send_message_with_headers("From: eve@#{domain.name}", "From: alice@#{domain.name}")
+            expect(result).to eq "550 Message must not have more than one From or Sender header"
+            expect(QueuedMessage.count).to eq 0
+            expect(client.handle("DATA")).to eq "503 HELO/EHLO, MAIL FROM and RCPT TO before sending data"
+          end
         end
       end
 

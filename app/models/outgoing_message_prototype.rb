@@ -143,6 +143,10 @@ class OutgoingMessagePrototype
         end
       end
     end
+
+    if @errors.empty? && SenderAuthorizer.new(server: @server, credential: credential).multiple_sender_headers?(raw_message)
+      @errors << "MultipleFromOrSenderHeaders"
+    end
     @errors
   end
 

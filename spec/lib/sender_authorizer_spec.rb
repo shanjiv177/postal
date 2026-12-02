@@ -170,4 +170,44 @@ describe SenderAuthorizer do
       end
     end
   end
+
+  describe "#multiple_sender_headers?" do
+    subject(:authorizer) { described_class.new(server: server, credential: credential) }
+
+    let(:credential) { create(:credential, server: server, allowed_senders_text: "a@x.com") }
+
+    {
+      "two From headers in different cases" => "From: a@x.com\r\nfrom: b@x.com\r\n\r\nbody",
+      "two Sender headers" => "From: a@x.com\r\nSender: a@x.com\r\nSENDER: b@x.com\r\n\r\nbody",
+      "whitespace before a From header's colon" => "From : a@x.com\r\nFrom: b@x.com\r\n\r\nbody"
+    }.each do |description, raw|
+      context "with #{description}" do
+        it "is true" do
+          expect(authorizer.multiple_sender_headers?(raw)).to be true
+        end
+      end
+    end
+
+    {
+      "one From and one Sender header" => "From: a@x.com\r\nSender: a@x.com\r\n\r\nbody",
+      "a folded From header" => "From: A <a@x.com>,\r\n  B <b@x.com>\r\n\r\nbody",
+      "a From line in the body" => "From: a@x.com\r\n\r\nFrom: b@x.com\r\n",
+      "a From line in the body of an LF message" => "From: a@x.com\nTo: b@y.com\n\nFrom: b@x.com\n",
+      "headers named like From and Sender" => "From: a@x.com\r\nFrom-Name: b\r\nSender-Id: c\r\n\r\nbody"
+    }.each do |description, raw|
+      context "with #{description}" do
+        it "is false" do
+          expect(authorizer.multiple_sender_headers?(raw)).to be false
+        end
+      end
+    end
+
+    context "when the credential is not restricted" do
+      let(:credential) { create(:credential, server: server) }
+
+      it "is false" do
+        expect(authorizer.multiple_sender_headers?("From: a@x.com\r\nFrom: b@x.com\r\n\r\nbody")).to be false
+      end
+    end
+  end
 end

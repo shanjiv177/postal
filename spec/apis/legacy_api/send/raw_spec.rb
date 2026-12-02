@@ -189,6 +189,22 @@ RSpec.describe "Legacy Send API", type: :request do
             expect(parsed_body["data"]["message"]).to match(/not permitted for this credential/i)
           end
         end
+
+        context "when the message has two From headers" do
+          let(:data) do
+            "From: other@#{domain.name}\r\n" \
+              "From: test@#{domain.name}\r\n" \
+              "To: test1@example.com\r\n" \
+              "\r\n" \
+              "plain text\r\n"
+          end
+
+          it "returns an error" do
+            parsed_body = JSON.parse(response.body)
+            expect(parsed_body["status"]).to eq "error"
+            expect(parsed_body["data"]["code"]).to eq "MultipleFromOrSenderHeaders"
+          end
+        end
       end
 
       context "when the From address is not authenticated" do

@@ -60,6 +60,16 @@ class SenderAuthorizer
     end
   end
 
+  # Restricted credentials may only send messages with one From and one Sender
+  # header, so the one checked is the one shown.
+  def multiple_sender_headers?(raw_message)
+    return false unless restricted?
+
+    header = raw_message.to_s.lstrip.split(Mail::Message::HEADER_SEPARATOR, 2).first.to_s
+    fields = header.split(Mail::Constants::HEADER_SPLIT).filter_map { |line| Mail::Field.parse(line) }
+    %w[From Sender].any? { |name| fields.count { |field| field.responsible_for?(name) } > 1 }
+  end
+
   private
 
   def restricted?
