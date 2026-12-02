@@ -33,8 +33,9 @@ class OutgoingMessagePrototype
 
   attr_reader :message_id
 
+  # `from` may hold several addresses; the first is the envelope sender.
   def from_address
-    Postal::Helpers.strip_name_from_address(@from)
+    SenderAuthorizer.addresses_in(@from).first || Postal::Helpers.strip_name_from_address(@from)
   end
 
   def sender_address
@@ -49,10 +50,7 @@ class OutgoingMessagePrototype
   end
 
   def find_domain
-    domain = @server.authenticated_domain_for_address(@from)
-    if @server.allow_sender? && domain.nil?
-      domain = @server.authenticated_domain_for_address(@sender)
-    end
+    domain, = SenderAuthorizer.new(server: @server, credential: credential).authorize(from: @from, sender: @sender)
     domain || :none
   end
 
