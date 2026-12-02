@@ -479,10 +479,23 @@ module SMTPServer
       authenticated_domain = nil
       if @credential
         authorizer = SenderAuthorizer.new(server: @credential.server, credential: @credential)
-        authenticated_domain, = authorizer.authorize(from: @headers["from"], sender: @headers["sender"])
+        if authorizer.multiple_sender_headers?(from_count: header_count("from"), sender_count: header_count("sender"))
+          transaction_reset
+          @state = :welcomed
+          increment_error_count("multiple-sender-headers")
+          return "550 Message must not have more than one From or Sender header"
+        end
+
+        authenticated_domain, reason = authorizer.authorize(from: @headers["from"], sender: @headers["sender"])
         if authenticated_domain.nil?
           transaction_reset
           @state = :welcomed
+
+          if reason == :sender_not_permitted
+            increment_error_count("sender-not-permitted")
+            return "550 Sender address not permitted for this credential"
+          end
+
           increment_error_count("from-name-invalid")
           return "530 From/Sender name is not valid"
         end
@@ -563,6 +576,12 @@ module SMTPServer
 
     def increment_error_count(error)
       increment_prometheus_counter :postal_smtp_server_client_errors, labels: { error: error }
+    end
+
+    # How many headers called `name` the message has. "From :" is stored
+    # under "from ", so names are compared without surrounding whitespace.
+    def header_count(name)
+      @headers.sum { |key, values| key.to_s.strip == name ? values.size : 0 }
     end
 
     def increment_command_count(command)

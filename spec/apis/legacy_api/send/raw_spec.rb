@@ -164,6 +164,93 @@ RSpec.describe "Legacy Send API", type: :request do
         end
       end
 
+      context "when the credential is restricted to specific senders" do
+        let(:credential) { create(:credential, server: server, allowed_senders_text: "test@#{domain.name}") }
+
+        it "accepts a message from an allowed address" do
+          parsed_body = JSON.parse(response.body)
+          expect(parsed_body["status"]).to eq "success"
+        end
+
+        context "when the From address is not allowed" do
+          let(:data) do
+            mail = Mail.new
+            mail.to = "test1@example.com"
+            mail.from = "other@#{domain.name}"
+            mail.subject = "test"
+            mail.body = "plain text"
+            mail
+          end
+
+          it "returns an error" do
+            parsed_body = JSON.parse(response.body)
+            expect(parsed_body["status"]).to eq "error"
+            expect(parsed_body["data"]["code"]).to eq "SenderNotPermittedForCredential"
+            expect(parsed_body["data"]["message"]).to match(/not permitted for this credential/i)
+          end
+        end
+
+        context "when the message has two From headers" do
+          let(:data) do
+            "From: other@#{domain.name}\r\n" \
+              "From: test@#{domain.name}\r\n" \
+              "To: test1@example.com\r\n" \
+              "Subject: test\r\n" \
+              "\r\n" \
+              "plain text\r\n"
+          end
+
+          it "returns an error" do
+            parsed_body = JSON.parse(response.body)
+            expect(parsed_body["status"]).to eq "error"
+            expect(parsed_body["data"]["code"]).to eq "MultipleFromOrSenderHeaders"
+            expect(parsed_body["data"]["message"]).to match(/more than one From or Sender header/i)
+          end
+        end
+
+        context "when the message has two Sender headers" do
+          let(:data) do
+            "From: test@#{domain.name}\r\n" \
+              "Sender: test@#{domain.name}\r\n" \
+              "Sender: other@#{domain.name}\r\n" \
+              "To: test1@example.com\r\n" \
+              "\r\n" \
+              "plain text\r\n"
+          end
+
+          it "returns an error" do
+            expect(JSON.parse(response.body)["data"]["code"]).to eq "MultipleFromOrSenderHeaders"
+          end
+        end
+
+        context "when an allowed From header is folded and the body has a From line" do
+          let(:data) do
+            "From: Test\n  <test@#{domain.name}>\n" \
+              "To: test1@example.com\n" \
+              "\n" \
+              "From: other@#{domain.name}\n"
+          end
+
+          it "returns success" do
+            expect(JSON.parse(response.body)["status"]).to eq "success"
+          end
+        end
+      end
+
+      context "when the credential is not restricted and the message has two authenticated From headers" do
+        let(:data) do
+          "From: other@#{domain.name}\r\n" \
+            "From: test@#{domain.name}\r\n" \
+            "To: test1@example.com\r\n" \
+            "\r\n" \
+            "plain text\r\n"
+        end
+
+        it "returns success as before" do
+          expect(JSON.parse(response.body)["status"]).to eq "success"
+        end
+      end
+
       context "when the From address is not authenticated" do
         let(:data) do
           mail = Mail.new
