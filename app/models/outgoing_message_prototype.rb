@@ -50,7 +50,7 @@ class OutgoingMessagePrototype
   end
 
   def find_domain
-    domain, = SenderAuthorizer.new(server: @server).authorize(from: @from, sender: @sender)
+    domain, @sender_error = SenderAuthorizer.new(server: @server, credential: credential).authorize(from: @from, sender: @sender)
     domain || :none
   end
 
@@ -131,7 +131,7 @@ class OutgoingMessagePrototype
     end
 
     if domain.nil?
-      @errors << "UnauthenticatedFromAddress"
+      @errors << (@sender_error == :sender_not_permitted ? "SenderNotPermittedForCredential" : "UnauthenticatedFromAddress")
     end
 
     if attachments.present?
@@ -142,6 +142,10 @@ class OutgoingMessagePrototype
           @errors << "AttachmentMissingData" unless @errors.include?("AttachmentMissingData")
         end
       end
+    end
+
+    if @errors.empty? && SenderAuthorizer.new(server: @server, credential: credential).multiple_sender_headers?(raw_message)
+      @errors << "MultipleFromOrSenderHeaders"
     end
     @errors
   end

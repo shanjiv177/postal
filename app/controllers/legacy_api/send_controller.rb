@@ -11,6 +11,8 @@ module LegacyAPI
       "TooManyBCCAddresses" => "The maximum number of BCC addresses has been reached (maximum 50)",
       "FromAddressMissing" => "The From address is missing and is required",
       "UnauthenticatedFromAddress" => "The From address is not authorised to send mail from this server",
+      "SenderNotPermittedForCredential" => "The From address is not permitted for this credential",
+      "MultipleFromOrSenderHeaders" => "The message must not have more than one From or Sender header",
       "AttachmentMissingName" => "An attachment is missing a name",
       "AttachmentMissingData" => "An attachment is missing data"
     }.freeze
@@ -101,11 +103,19 @@ module LegacyAPI
 
       # Parse through mail to get the from/sender headers
       mail = Mail.new(raw_message.split("\r\n\r\n", 2).first)
-      authorizer = SenderAuthorizer.new(server: @current_credential.server)
-      authenticated_domain, = authorizer.authorize(from: mail.from, sender: mail.sender)
+      authorizer = SenderAuthorizer.new(server: @current_credential.server, credential: @current_credential)
+      if authorizer.multiple_sender_headers?(raw_message)
+        render_error "MultipleFromOrSenderHeaders", message: ERROR_MESSAGES["MultipleFromOrSenderHeaders"]
+        return
+      end
+
+      authenticated_domain, reason = authorizer.authorize(from: mail.from, sender: mail.sender)
 
       # If we're not authenticated, don't continue
-      if authenticated_domain.nil?
+      if reason == :sender_not_permitted
+        render_error "SenderNotPermittedForCredential", message: ERROR_MESSAGES["SenderNotPermittedForCredential"]
+        return
+      elsif authenticated_domain.nil?
         render_error "UnauthenticatedFromAddress"
         return
       end

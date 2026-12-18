@@ -478,11 +478,24 @@ module SMTPServer
 
       authenticated_domain = nil
       if @credential
-        authorizer = SenderAuthorizer.new(server: @credential.server)
-        authenticated_domain, = authorizer.authorize(from: @headers["from"], sender: @headers["sender"])
+        authorizer = SenderAuthorizer.new(server: @credential.server, credential: @credential)
+        if authorizer.multiple_sender_headers?(@data)
+          transaction_reset
+          @state = :welcomed
+          increment_error_count("multiple-sender-headers")
+          return "550 Message must not have more than one From or Sender header"
+        end
+
+        authenticated_domain, reason = authorizer.authorize(from: @headers["from"], sender: @headers["sender"])
         if authenticated_domain.nil?
           transaction_reset
           @state = :welcomed
+
+          if reason == :sender_not_permitted
+            increment_error_count("sender-not-permitted")
+            return "550 Sender address not permitted for this credential"
+          end
+
           increment_error_count("from-name-invalid")
           return "530 From/Sender name is not valid"
         end
